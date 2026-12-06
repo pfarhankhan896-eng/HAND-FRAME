@@ -1,0 +1,1925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HAND / FRAME</title>
+  <style>
+    :root {
+      --bg: #050708;
+      --panel: rgba(8, 12, 14, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --border-strong: rgba(74, 255, 148, 0.45);
+      --green: #42ff8a;
+      --green-glow: rgba(66, 255, 138, 0.55);
+      --text: #eef3f1;
+      --muted: rgba(238, 243, 241, 0.56);
+      --mono: "JetBrains Mono", "SF Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Space Grotesk", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    #stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #0d1417 0%, #050708 75%);
+    }
+
+    #webcam {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+      opacity: 1;
+      filter: none;
+      background: #000;
+    }
+
+    #gl-canvas,
+    #hud-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      display: block;
+    }
+
+    /* Refined frame chrome + subtle corner glow */
+    .chrome-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .corner-glow {
+      position: absolute;
+      width: 220px;
+      height: 220px;
+      background: radial-gradient(circle at 0 0, rgba(66, 255, 138, 0.14), transparent 68%);
+      opacity: 0.7;
+      transition: opacity 0.4s ease;
+    }
+
+    .corner-glow.tl { top: 0; left: 0; }
+    .corner-glow.tr { top: 0; right: 0; transform: scaleX(-1); }
+    .corner-glow.bl { bottom: 0; left: 0; transform: scaleY(-1); }
+    .corner-glow.br { bottom: 0; right: 0; transform: scale(-1, -1); }
+
+    .chrome-bracket {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-color: rgba(255, 255, 255, 0.34);
+      border-style: solid;
+    }
+
+    .chrome-bracket.tl { top: 18px; left: 18px; border-width: 1.5px 0 0 1.5px; border-top-left-radius: 3px; }
+    .chrome-bracket.tr { top: 18px; right: 18px; border-width: 1.5px 1.5px 0 0; border-top-right-radius: 3px; }
+    .chrome-bracket.bl { bottom: 18px; left: 18px; border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 3px; }
+    .chrome-bracket.br { bottom: 18px; right: 18px; border-width: 0 1.5px 1.5px 0; border-bottom-right-radius: 3px; }
+
+    /* Top HUD bar */
+    .top-bar {
+      position: absolute;
+      top: 26px;
+      left: 34px;
+      right: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .brand-mark {
+      width: 9px;
+      height: 9px;
+      border-radius: 2.5px;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green-glow);
+    }
+
+    .brand-title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--text);
+    }
+
+    .status-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #6c7774;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .status-pill.ready .status-dot {
+      background: #f5b942;
+      box-shadow: 0 0 8px rgba(245, 185, 66, 0.65);
+    }
+
+    .status-pill.locked .status-dot {
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green-glow);
+    }
+
+    .status-pill.error .status-dot {
+      background: #ff5566;
+      box-shadow: 0 0 10px rgba(255, 85, 102, 0.65);
+    }
+
+    /* Brief style-name flash on switch */
+    #style-flash {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.96);
+      z-index: 12;
+      pointer-events: none;
+      opacity: 0;
+      text-align: center;
+      padding: 16px 28px;
+      border-radius: 14px;
+      background: rgba(6, 9, 11, 0.76);
+      border: 1px solid rgba(66, 255, 138, 0.36);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 0 40px rgba(66, 255, 138, 0.14), 0 14px 40px rgba(0, 0, 0, 0.45);
+      transition: opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #style-flash.visible {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .flash-index {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.24em;
+      color: var(--green);
+      margin-bottom: 4px;
+    }
+
+    .flash-name {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #ffffff;
+    }
+
+    .flash-sub {
+      margin-top: 4px;
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Bottom style bar */
+    .bottom-dock {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100vw - 48px);
+    }
+
+    .style-strip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+      overflow-x: auto;
+      max-width: 100%;
+    }
+
+    .style-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 7px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      transition: all 0.18s ease;
+    }
+
+    .style-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .style-btn.active {
+      color: #06140c;
+      background: var(--green);
+      border-color: rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 16px rgba(66, 255, 138, 0.42);
+      font-weight: 600;
+    }
+
+    .style-key {
+      opacity: 0.68;
+      font-size: 10px;
+    }
+
+    .style-btn.active .style-key {
+      opacity: 0.8;
+    }
+
+    .hint-line {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(238, 243, 241, 0.62);
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+    }
+
+    /* Start / Loading / Error Modal */
+    #gate-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 45%, rgba(12, 22, 18, 0.84), rgba(5, 7, 8, 0.94));
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+
+    #gate-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .gate-card {
+      width: 100%;
+      max-width: 440px;
+      padding: 32px;
+      border-radius: 18px;
+      background: rgba(10, 14, 16, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 42px rgba(66, 255, 138, 0.08);
+      text-align: center;
+    }
+
+    .gate-eyebrow {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--green);
+      margin-bottom: 10px;
+    }
+
+    .gate-title {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    .gate-desc {
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .gate-btn {
+      appearance: none;
+      width: 100%;
+      padding: 14px 22px;
+      border-radius: 11px;
+      border: 1px solid rgba(66, 255, 138, 0.6);
+      background: var(--green);
+      color: #05130a;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 0 24px rgba(66, 255, 138, 0.32);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+
+    .gate-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 0 32px rgba(66, 255, 138, 0.48);
+    }
+
+    .gate-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+
+    .gate-status {
+      margin-top: 16px;
+      min-height: 18px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .gate-status.error {
+      color: #ff707d;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border: 1.8px solid rgba(66, 255, 138, 0.25);
+      border-top-color: var(--green);
+      border-radius: 50%;
+      vertical-align: -1.5px;
+      margin-right: 8px;
+      animation: spin 0.75s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="hud-canvas"></canvas>
+
+    <div class="chrome-overlay">
+      <div class="corner-glow tl"></div>
+      <div class="corner-glow tr"></div>
+      <div class="corner-glow bl"></div>
+      <div class="corner-glow br"></div>
+      <div class="chrome-bracket tl"></div>
+      <div class="chrome-bracket tr"></div>
+      <div class="chrome-bracket bl"></div>
+      <div class="chrome-bracket br"></div>
+    </div>
+
+    <div class="top-bar">
+      <div class="brand">
+        <span class="brand-mark"></span>
+        <span class="brand-title">HAND / FRAME</span>
+      </div>
+      <div id="status-pill" class="status-pill">
+        <span class="status-dot"></span>
+        <span id="status-text">STANDBY</span>
+      </div>
+    </div>
+
+    <div id="style-flash" aria-live="polite">
+      <div class="flash-index" id="flash-index">01 / 06</div>
+      <div class="flash-name" id="flash-name">ELECTRIC TOPO</div>
+      <div class="flash-sub" id="flash-sub">DITHER · CONTOUR · SCAN</div>
+    </div>
+
+    <div class="bottom-dock">
+      <div class="style-strip" id="style-strip" role="tablist" aria-label="Visual Styles"></div>
+      <div class="hint-line">KEYS 1–6 SELECT STYLE &nbsp;·&nbsp; PEACE SIGN 0.4S CYCLES NEXT</div>
+    </div>
+
+    <div id="gate-overlay">
+      <div class="gate-card">
+        <div class="gate-eyebrow">OPTICAL GESTURE VIEWPORT</div>
+        <h1 class="gate-title">HAND / FRAME</h1>
+        <p class="gate-desc">
+          Frame your webcam with both hands. Index fingertips anchor the top corners, thumb tips anchor the bottom corners.
+        </p>
+        <button id="start-btn" class="gate-btn" type="button">START CAMERA</button>
+        <div id="gate-status" class="gate-status"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      FilesetResolver,
+      HandLandmarker
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
+
+    // =========================================================================
+    // 1. Style Definitions
+    // =========================================================================
+    const STYLES = [
+      { id: "topo",      num: "01", name: "Electric Topo", sub: "ORDERED DITHER · CONTOUR LINES · SCAN ENERGY" },
+      { id: "cmyk",      num: "02", name: "CMYK Press",    sub: "ROTATED HALFTONE · MISREGISTERED PLATES · PAPER" },
+      { id: "ascii",     num: "03", name: "ASCII Field",   sub: "DENSE LUMINANCE GLYPH MATRIX" },
+      { id: "rain",      num: "04", name: "Code Rain",     sub: "IMAGE-MODULATED FALLING STREAMS" },
+      { id: "glitch",    num: "05", name: "Neon Glitch",   sub: "POSTERIZE · CHROMATIC SPLIT · SCAN BANDS" },
+      { id: "engraving", num: "06", name: "Engraving",     sub: "MULTI-ANGLE HATCHING · EDGE INK · GRAIN" }
+    ];
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [0, 9], [9, 10], [10, 11], [11, 12],
+      [0, 13], [13, 14], [14, 15], [15, 16],
+      [0, 17], [17, 18], [18, 19], [19, 20],
+      [5, 9], [9, 13], [13, 17]
+    ];
+
+    // =========================================================================
+    // 2. Shared Camera-to-Canvas Coordinate Transform (Mirror + object-fit: cover)
+    // =========================================================================
+    class CameraTransform {
+      constructor() {
+        this.vw = 1280;
+        this.vh = 720;
+        this.cw = 1280;
+        this.ch = 720;
+        this.rw = 1280;
+        this.rh = 720;
+        this.ox = 0;
+        this.oy = 0;
+      }
+
+      update(videoWidth, videoHeight, canvasCssWidth, canvasCssHeight) {
+        if (videoWidth > 0 && videoHeight > 0) {
+          this.vw = videoWidth;
+          this.vh = videoHeight;
+        }
+        if (canvasCssWidth > 0 && canvasCssHeight > 0) {
+          this.cw = canvasCssWidth;
+          this.ch = canvasCssHeight;
+        }
+        const scale = Math.max(this.cw / this.vw, this.ch / this.vh);
+        this.rw = this.vw * scale;
+        this.rh = this.vh * scale;
+        this.ox = (this.cw - this.rw) * 0.5;
+        this.oy = (this.ch - this.rh) * 0.5;
+      }
+
+      // Raw MediaPipe normalized landmark (0..1) -> CSS canvas px
+      landmarkToCanvas(pt) {
+        return {
+          x: this.ox + (1.0 - pt.x) * this.rw,
+          y: this.oy + pt.y * this.rh
+        };
+      }
+
+      // CSS canvas px -> raw <video> texture UV (0..1, top=0 bottom=1)
+      canvasToVideoUV(cx, cy) {
+        return {
+          u: 1.0 - (cx - this.ox) / this.rw,
+          v: (cy - this.oy) / this.rh
+        };
+      }
+
+      // CSS canvas px -> WebGL NDC (-1..1)
+      canvasToNDC(cx, cy) {
+        return {
+          x: (cx / this.cw) * 2.0 - 1.0,
+          y: 1.0 - (cy / this.ch) * 2.0
+        };
+      }
+    }
+
+    // =========================================================================
+    // 3. One Euro Filter & Nearest-Wrist Hand Tracker (with Missing-Hand Hold)
+    // =========================================================================
+    class LowPassFilter {
+      constructor() {
+        this.s = 0;
+        this.initialized = false;
+      }
+      filter(value, alpha) {
+        if (!this.initialized) {
+          this.s = value;
+          this.initialized = true;
+        } else {
+          this.s = alpha * value + (1.0 - alpha) * this.s;
+        }
+        return this.s;
+      }
+      reset() {
+        this.initialized = false;
+      }
+    }
+
+    class OneEuroFilter {
+      constructor(minCutoff = 1.6, beta = 15.0, dCutoff = 1.0) {
+        this.minCutoff = minCutoff;
+        this.beta = beta;
+        this.dCutoff = dCutoff;
+        this.x = new LowPassFilter();
+        this.dx = new LowPassFilter();
+        this.lastTime = null;
+      }
+      alpha(cutoff, dt) {
+        const tau = 1.0 / (2.0 * Math.PI * cutoff);
+        return 1.0 / (1.0 + tau / dt);
+      }
+      filter(value, timestampSec) {
+        if (this.lastTime === null) {
+          this.lastTime = timestampSec;
+          this.dx.filter(0, 1.0);
+          return this.x.filter(value, 1.0);
+        }
+        const dt = Math.max(1 / 240, timestampSec - this.lastTime);
+        this.lastTime = timestampSec;
+        const dVal = (value - this.x.s) / dt;
+        const edVal = this.dx.filter(dVal, this.alpha(this.dCutoff, dt));
+        const cutoff = this.minCutoff + this.beta * Math.abs(edVal);
+        return this.x.filter(value, this.alpha(cutoff, dt));
+      }
+      reset() {
+        this.x.reset();
+        this.dx.reset();
+        this.lastTime = null;
+      }
+    }
+
+    function createLandmarkFilters() {
+      const arr = [];
+      for (let i = 0; i < 21; i++) {
+        arr.push({
+          x: new OneEuroFilter(1.6, 15.0, 1.0),
+          y: new OneEuroFilter(1.6, 15.0, 1.0),
+          z: new OneEuroFilter(1.6, 15.0, 1.0)
+        });
+      }
+      return arr;
+    }
+
+    class HandTracker {
+      constructor(maxHoldFrames = 8) {
+        this.maxHoldFrames = maxHoldFrames;
+        this.slots = [0, 1].map((id) => ({
+          id,
+          alive: false,
+          held: false,
+          missingFrames: maxHoldFrames + 1,
+          wrist: null,
+          landmarks: null,
+          filters: createLandmarkFilters()
+        }));
+      }
+
+      wristDistSq(a, b) {
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        return dx * dx + dy * dy;
+      }
+
+      applySlotDetection(slot, rawLandmarks, timestampSec) {
+        const filtered = new Array(21);
+        for (let i = 0; i < 21; i++) {
+          const p = rawLandmarks[i];
+          const f = slot.filters[i];
+          filtered[i] = {
+            x: f.x.filter(p.x, timestampSec),
+            y: f.y.filter(p.y, timestampSec),
+            z: f.z.filter(p.z || 0, timestampSec)
+          };
+        }
+        slot.alive = true;
+        slot.held = false;
+        slot.missingFrames = 0;
+        slot.wrist = { x: rawLandmarks[0].x, y: rawLandmarks[0].y };
+        slot.landmarks = filtered;
+      }
+
+      markSlotMissing(slot) {
+        if (!slot.alive) return;
+        slot.missingFrames += 1;
+        if (slot.missingFrames <= this.maxHoldFrames) {
+          slot.held = true;
+        } else {
+          slot.alive = false;
+          slot.held = false;
+          slot.wrist = null;
+          slot.landmarks = null;
+          for (let i = 0; i < 21; i++) {
+            slot.filters[i].x.reset();
+            slot.filters[i].y.reset();
+            slot.filters[i].z.reset();
+          }
+        }
+      }
+
+      update(detectedHands, timestampSec) {
+        const s0 = this.slots[0];
+        const s1 = this.slots[1];
+        const count = detectedHands ? detectedHands.length : 0;
+
+        if (count === 0) {
+          this.markSlotMissing(s0);
+          this.markSlotMissing(s1);
+          return;
+        }
+
+        if (count === 1) {
+          const det = detectedHands[0];
+          const w = det[0];
+          if (s0.alive && s1.alive) {
+            const d0 = this.wristDistSq(w, s0.wrist);
+            const d1 = this.wristDistSq(w, s1.wrist);
+            if (d0 <= d1) {
+              this.applySlotDetection(s0, det, timestampSec);
+              this.markSlotMissing(s1);
+            } else {
+              this.applySlotDetection(s1, det, timestampSec);
+              this.markSlotMissing(s0);
+            }
+          } else if (s0.alive) {
+            this.applySlotDetection(s0, det, timestampSec);
+            this.markSlotMissing(s1);
+          } else if (s1.alive) {
+            this.applySlotDetection(s1, det, timestampSec);
+            this.markSlotMissing(s0);
+          } else {
+            this.applySlotDetection(s0, det, timestampSec);
+          }
+          return;
+        }
+
+        // count >= 2: optimal nearest-wrist assignment between the two detections and two slots
+        const det0 = detectedHands[0];
+        const det1 = detectedHands[1];
+
+        if (s0.alive && s1.alive) {
+          const costDirect = this.wristDistSq(det0[0], s0.wrist) + this.wristDistSq(det1[0], s1.wrist);
+          const costSwapped = this.wristDistSq(det0[0], s1.wrist) + this.wristDistSq(det1[0], s0.wrist);
+          if (costDirect <= costSwapped) {
+            this.applySlotDetection(s0, det0, timestampSec);
+            this.applySlotDetection(s1, det1, timestampSec);
+          } else {
+            this.applySlotDetection(s0, det1, timestampSec);
+            this.applySlotDetection(s1, det0, timestampSec);
+          }
+        } else if (s0.alive) {
+          const d0 = this.wristDistSq(det0[0], s0.wrist);
+          const d1 = this.wristDistSq(det1[0], s0.wrist);
+          if (d0 <= d1) {
+            this.applySlotDetection(s0, det0, timestampSec);
+            this.applySlotDetection(s1, det1, timestampSec);
+          } else {
+            this.applySlotDetection(s0, det1, timestampSec);
+            this.applySlotDetection(s1, det0, timestampSec);
+          }
+        } else if (s1.alive) {
+          const d0 = this.wristDistSq(det0[0], s1.wrist);
+          const d1 = this.wristDistSq(det1[0], s1.wrist);
+          if (d0 <= d1) {
+            this.applySlotDetection(s1, det0, timestampSec);
+            this.applySlotDetection(s0, det1, timestampSec);
+          } else {
+            this.applySlotDetection(s1, det1, timestampSec);
+            this.applySlotDetection(s0, det0, timestampSec);
+          }
+        } else {
+          // Deterministic initial assignment by mirrored screen X (leftmost -> slot 0)
+          if (det0[0].x >= det1[0].x) {
+            this.applySlotDetection(s0, det0, timestampSec);
+            this.applySlotDetection(s1, det1, timestampSec);
+          } else {
+            this.applySlotDetection(s0, det1, timestampSec);
+            this.applySlotDetection(s1, det0, timestampSec);
+          }
+        }
+      }
+
+      getActiveHands() {
+        return this.slots.filter((s) => s.alive && s.landmarks);
+      }
+    }
+
+    // =========================================================================
+    // 4. Peace-Sign Gesture Detector (Hold 0.4s to cycle next style)
+    // =========================================================================
+    function dist2D(a, b) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      return Math.hypot(dx, dy);
+    }
+
+    function isFingerExtended(lm, mcpIdx, pipIdx, tipIdx) {
+      const wrist = lm[0];
+      const mcp = lm[mcpIdx];
+      const pip = lm[pipIdx];
+      const tip = lm[tipIdx];
+      const dWristTip = dist2D(wrist, tip);
+      const dWristPip = dist2D(wrist, pip);
+      const dWristMcp = dist2D(wrist, mcp);
+      const v1x = pip.x - mcp.x;
+      const v1y = pip.y - mcp.y;
+      const v2x = tip.x - pip.x;
+      const v2y = tip.y - pip.y;
+      const l1 = Math.hypot(v1x, v1y) || 1e-5;
+      const l2 = Math.hypot(v2x, v2y) || 1e-5;
+      const dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+      return dWristTip > dWristPip * 1.12 && dWristTip > dWristMcp * 1.4 && dot > 0.3;
+    }
+
+    function isFingerCurled(lm, mcpIdx, pipIdx, tipIdx) {
+      const wrist = lm[0];
+      const mcp = lm[mcpIdx];
+      const pip = lm[pipIdx];
+      const tip = lm[tipIdx];
+      const dWristTip = dist2D(wrist, tip);
+      const dWristPip = dist2D(wrist, pip);
+      const dMcpTip = dist2D(mcp, tip);
+      const dMcpPip = dist2D(mcp, pip);
+      return dWristTip < dWristPip * 1.06 || dMcpTip < dMcpPip * 1.15;
+    }
+
+    function isPeaceSign(lm) {
+      const palm = dist2D(lm[0], lm[9]);
+      if (palm < 0.02) return false;
+      const indexExt = isFingerExtended(lm, 5, 6, 8);
+      const middleExt = isFingerExtended(lm, 9, 10, 12);
+      const ringCurled = isFingerCurled(lm, 13, 14, 16);
+      const pinkyCurled = isFingerCurled(lm, 17, 18, 20);
+      const spread = dist2D(lm[8], lm[12]) > palm * 0.14;
+      return indexExt && middleExt && ringCurled && pinkyCurled && spread;
+    }
+
+    class PeaceSignTracker {
+      constructor(holdDurationMs = 400) {
+        this.holdDurationMs = holdDurationMs;
+        this.startTimeMs = null;
+        this.latched = false;
+        this.progress = 0;
+        this.activeLandmark = null;
+      }
+
+      update(hands, nowMs, onTrigger) {
+        let peaceHand = null;
+        for (const h of hands) {
+          if (!h.held && isPeaceSign(h.landmarks)) {
+            peaceHand = h.landmarks;
+            break;
+          }
+        }
+
+        if (!peaceHand) {
+          this.startTimeMs = null;
+          this.latched = false;
+          this.progress = 0;
+          this.activeLandmark = null;
+          return;
+        }
+
+        this.activeLandmark = peaceHand[8];
+        if (this.latched) {
+          this.progress = 1;
+          return;
+        }
+
+        if (this.startTimeMs === null) {
+          this.startTimeMs = nowMs;
+        }
+        const elapsed = nowMs - this.startTimeMs;
+        this.progress = Math.min(1, elapsed / this.holdDurationMs);
+        if (elapsed >= this.holdDurationMs) {
+          this.latched = true;
+          onTrigger();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. Procedural Glyph Atlas (16 density-sorted monospace glyphs, 1024x64)
+    // =========================================================================
+    function buildGlyphAtlasCanvas() {
+      const glyphs = [" ", ".", ":", "-", "=", "+", "*", "#", "%", "@", "8", "M", "W", "$", "&", "█"];
+      const cellW = 64;
+      const cellH = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = glyphs.length * cellW;
+      canvas.height = cellH;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 50px 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let i = 0; i < glyphs.length; i++) {
+        if (glyphs[i] === "█") {
+          ctx.fillRect(i * cellW + 10, 8, cellW - 20, cellH - 16);
+        } else {
+          ctx.fillText(glyphs[i], i * cellW + cellW * 0.5, cellH * 0.52);
+        }
+      }
+      return canvas;
+    }
+
+    // =========================================================================
+    // 6. WebGL Renderer (6 Distinct Shaders + Subdivided Bilinear Quad Mesh)
+    // =========================================================================
+    const VERTEX_SHADER_SRC = `
+      precision highp float;
+      attribute vec2 aPos;
+      attribute vec2 aVideoUV;
+      attribute vec2 aQuadUV;
+
+      uniform vec2 uCanvasSize;
+
+      varying vec2 vVideoUV;
+      varying vec2 vQuadUV;
+      varying vec2 vCanvasPx;
+
+      void main() {
+        vec2 ndc = vec2(
+          (aPos.x / uCanvasSize.x) * 2.0 - 1.0,
+          1.0 - (aPos.y / uCanvasSize.y) * 2.0
+        );
+        gl_Position = vec4(ndc, 0.0, 1.0);
+        vVideoUV = aVideoUV;
+        vQuadUV = aQuadUV;
+        vCanvasPx = aPos;
+      }
+    `;
+
+    const SHADER_COMMON = `
+      precision highp float;
+      uniform sampler2D uSampler;
+      uniform sampler2D uAtlas;
+      uniform vec2 uTexel;
+      uniform vec2 uVideoCoverSize;
+      uniform float uTime;
+      uniform vec2 uQuadSize;
+
+      varying vec2 vVideoUV;
+      varying vec2 vQuadUV;
+      varying vec2 vCanvasPx;
+
+      float luma(vec3 c) {
+        return dot(c, vec3(0.2126, 0.7152, 0.0722));
+      }
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float sobelEdge(vec2 uv, vec2 px) {
+        float tl = luma(texture2D(uSampler, clamp(uv + vec2(-px.x, -px.y), 0.001, 0.999)).rgb);
+        float tc = luma(texture2D(uSampler, clamp(uv + vec2(0.0, -px.y), 0.001, 0.999)).rgb);
+        float tr = luma(texture2D(uSampler, clamp(uv + vec2(px.x, -px.y), 0.001, 0.999)).rgb);
+        float ml = luma(texture2D(uSampler, clamp(uv + vec2(-px.x, 0.0), 0.001, 0.999)).rgb);
+        float mr = luma(texture2D(uSampler, clamp(uv + vec2(px.x, 0.0), 0.001, 0.999)).rgb);
+        float bl = luma(texture2D(uSampler, clamp(uv + vec2(-px.x, px.y), 0.001, 0.999)).rgb);
+        float bc = luma(texture2D(uSampler, clamp(uv + vec2(0.0, px.y), 0.001, 0.999)).rgb);
+        float br = luma(texture2D(uSampler, clamp(uv + vec2(px.x, px.y), 0.001, 0.999)).rgb);
+        float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+        float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+        return length(vec2(gx, gy));
+      }
+    `;
+
+    const FRAGMENT_SHADERS = [
+      // 1. Electric Topo: ordered dither, image-derived edge/contour lines, animated scan energy
+      SHADER_COMMON + `
+      float bayer4(vec2 p) {
+        vec2 c = floor(mod(p, 4.0));
+        float x = c.x;
+        float y = c.y;
+        float b = 0.0;
+        if (y < 0.5) {
+          b = (x < 0.5) ? 0.0 : (x < 1.5) ? 8.0 : (x < 2.5) ? 2.0 : 10.0;
+        } else if (y < 1.5) {
+          b = (x < 0.5) ? 12.0 : (x < 1.5) ? 4.0 : (x < 2.5) ? 14.0 : 6.0;
+        } else if (y < 2.5) {
+          b = (x < 0.5) ? 3.0 : (x < 1.5) ? 11.0 : (x < 2.5) ? 1.0 : 9.0;
+        } else {
+          b = (x < 0.5) ? 15.0 : (x < 1.5) ? 7.0 : (x < 2.5) ? 13.0 : 5.0;
+        }
+        return (b + 0.5) / 16.0;
+      }
+
+      void main() {
+        vec2 uv = clamp(vVideoUV, 0.001, 0.999);
+        vec3 raw = texture2D(uSampler, uv).rgb;
+        float lum = luma(raw);
+
+        // Smoothed luminance for stable iso-elevation contour lines
+        vec2 px = uTexel * 2.2;
+        float sLum = (
+          luma(texture2D(uSampler, clamp(uv + vec2(-px.x, 0.0), 0.001, 0.999)).rgb) +
+          luma(texture2D(uSampler, clamp(uv + vec2(px.x, 0.0), 0.001, 0.999)).rgb) +
+          luma(texture2D(uSampler, clamp(uv + vec2(0.0, -px.y), 0.001, 0.999)).rgb) +
+          luma(texture2D(uSampler, clamp(uv + vec2(0.0, px.y), 0.001, 0.999)).rgb) +
+          lum * 2.0
+        ) / 6.0;
+
+        float dither = bayer4(vCanvasPx * 0.5);
+        float quant = floor(lum * 4.5 + dither) / 4.5;
+
+        // Topographic contour rings + image-derived Sobel edges
+        float elev = sLum * 7.5;
+        float isoPhase = abs(fract(elev) - 0.5);
+        float isoLine = 1.0 - smoothstep(0.04, 0.14, isoPhase);
+        float edge = smoothstep(0.16, 0.48, sobelEdge(uv, uTexel * 1.4));
+
+        // Animated scan energy sweeping across the quad
+        float scanPos = fract(uTime * 0.24);
+        float scanDist = abs(vQuadUV.y - scanPos);
+        scanDist = min(scanDist, 1.0 - scanDist);
+        float scanWave = exp(-scanDist * 26.0);
+        float pulseGrid = 0.5 + 0.5 * sin(vQuadUV.y * 42.0 - uTime * 5.0);
+
+        vec3 baseDark = vec3(0.03, 0.06, 0.11);
+        vec3 baseMid = mix(vec3(0.05, 0.24, 0.36), raw * 0.65 + vec3(0.0, 0.18, 0.24), 0.45);
+        vec3 col = mix(baseDark, baseMid, clamp(quant, 0.0, 1.0));
+
+        vec3 topoGlow = mix(vec3(0.06, 0.88, 0.92), vec3(0.28, 1.0, 0.58), sLum);
+        col += topoGlow * isoLine * (0.48 + 0.55 * scanWave);
+        col += vec3(0.45, 1.0, 0.78) * edge * (0.65 + 0.45 * pulseGrid);
+        col += vec3(0.22, 0.95, 1.0) * scanWave * (0.18 + 0.35 * quant);
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+      `,
+
+      // 2. CMYK Press: rotated halftone screens, misregistered color plates, print texture
+      SHADER_COMMON + `
+      float halftone(vec2 p, float angle, float pitch, float ink) {
+        float c = cos(angle);
+        float s = sin(angle);
+        vec2 rot = vec2(c * p.x - s * p.y, s * p.x + c * p.y) / pitch;
+        vec2 cell = fract(rot) - 0.5;
+        float dist = length(cell);
+        float radius = sqrt(clamp(ink, 0.0, 1.0)) * 0.66;
+        return 1.0 - smoothstep(radius - 0.08, radius + 0.08, dist);
+      }
+
+      vec4 rgbToCmyk(vec3 rgb) {
+        float k = 1.0 - max(rgb.r, max(rgb.g, rgb.b));
+        float invK = max(1.0 - k, 0.001);
+        vec3 cmy = (1.0 - rgb - k) / invK;
+        float kOut = smoothstep(0.18, 0.95, k) * 0.85;
+        return vec4(clamp(cmy, 0.0, 1.0), kOut);
+      }
+
+      void main() {
+        vec2 pxShift = uTexel * 3.0;
+        vec2 uvC = clamp(vVideoUV + vec2( 1.2, -0.7) * pxShift, 0.001, 0.999);
+        vec2 uvM = clamp(vVideoUV + vec2(-1.0,  0.9) * pxShift, 0.001, 0.999);
+        vec2 uvY = clamp(vVideoUV + vec2( 0.5,  1.2) * pxShift, 0.001, 0.999);
+        vec2 uvK = clamp(vVideoUV, 0.001, 0.999);
+
+        float C = rgbToCmyk(texture2D(uSampler, uvC).rgb).x;
+        float M = rgbToCmyk(texture2D(uSampler, uvM).rgb).y;
+        float Y = rgbToCmyk(texture2D(uSampler, uvY).rgb).z;
+        float K = rgbToCmyk(texture2D(uSampler, uvK).rgb).w;
+
+        float pitch = 6.2;
+        float dotC = halftone(vCanvasPx, 0.261799, pitch, C); // 15 deg
+        float dotM = halftone(vCanvasPx, 1.308997, pitch, M); // 75 deg
+        float dotY = halftone(vCanvasPx, 0.0,      pitch, Y); // 0 deg
+        float dotK = halftone(vCanvasPx, 0.785398, pitch, K); // 45 deg
+
+        // Warm cotton newsprint stock + subtle paper fiber grain
+        float fiber = (hash21(floor(vCanvasPx * 0.75)) - 0.5) * 0.055 +
+                      (hash21(floor(vCanvasPx * 0.25)) - 0.5) * 0.03;
+        vec3 paper = vec3(0.955, 0.935, 0.885) + fiber;
+
+        // Subtractive CMYK print inks
+        vec3 ink = paper;
+        ink *= mix(vec3(1.0), vec3(0.08, 0.76, 0.94), dotC * 0.88);
+        ink *= mix(vec3(1.0), vec3(0.92, 0.14, 0.56), dotM * 0.86);
+        ink *= mix(vec3(1.0), vec3(0.98, 0.88, 0.12), dotY * 0.84);
+        ink *= (1.0 - dotK * 0.82);
+
+        gl_FragColor = vec4(clamp(ink, 0.0, 1.0), 1.0);
+      }
+      `,
+
+      // 3. ASCII Field: dense luminance-driven glyphs from a glyph atlas
+      SHADER_COMMON + `
+      void main() {
+        vec2 cellSize = vec2(9.0, 13.0);
+        vec2 cellIdx = floor(vCanvasPx / cellSize);
+        vec2 cellLocal = fract(vCanvasPx / cellSize);
+
+        // Snap sample UV to exact glyph cell center in shared camera-cover space
+        vec2 cellDeltaPx = (cellIdx + 0.5) * cellSize - vCanvasPx;
+        vec2 sampleUV = clamp(vVideoUV + vec2(-cellDeltaPx.x, cellDeltaPx.y) / max(uVideoCoverSize, vec2(1.0)), 0.001, 0.999);
+        vec3 src = texture2D(uSampler, sampleUV).rgb;
+        float lum = luma(src);
+        float contrasted = smoothstep(0.06, 0.94, lum);
+
+        float glyphIdx = floor(clamp(contrasted * 15.99, 0.0, 15.0));
+        vec2 atlasUV = vec2((glyphIdx + cellLocal.x) / 16.0, cellLocal.y);
+        float mask = texture2D(uAtlas, atlasUV).r;
+
+        vec3 bg = vec3(0.025, 0.035, 0.04) + src * 0.07;
+        vec3 fg = mix(vec3(0.76, 0.98, 0.88), src * 1.35 + vec3(0.08), 0.42);
+        vec3 col = mix(bg, fg, mask * (0.35 + 0.65 * contrasted));
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+      `,
+
+      // 4. Code Rain: animated falling character trails influenced by the image
+      SHADER_COMMON + `
+      void main() {
+        vec2 cellSize = vec2(10.0, 14.0);
+        vec2 cellIdx = floor(vCanvasPx / cellSize);
+        vec2 cellLocal = fract(vCanvasPx / cellSize);
+
+        vec2 uv = clamp(vVideoUV, 0.001, 0.999);
+        vec3 src = texture2D(uSampler, uv).rgb;
+        float lum = luma(src);
+        float edge = smoothstep(0.12, 0.45, sobelEdge(uv, uTexel * 1.5));
+
+        float colSeed = hash21(vec2(cellIdx.x, 17.3));
+        float speed = 3.2 + colSeed * 5.8 - lum * 1.1;
+        float streamLen = 10.0 + floor(colSeed * 14.0);
+        float yHead = mod(uTime * speed + colSeed * 40.0, 38.0);
+        float distBehind = mod(yHead - cellIdx.y, 38.0);
+
+        float trail = 0.0;
+        if (distBehind < streamLen) {
+          trail = pow(1.0 - distBehind / streamLen, 1.75);
+        }
+        float isHead = step(distBehind, 1.15);
+
+        // Mutate character index over time & image brightness
+        float flipTick = floor(uTime * (4.0 + colSeed * 5.0) + cellIdx.y * 0.4);
+        float glyphRand = hash21(vec2(cellIdx.x * 1.7 + flipTick * 0.13, cellIdx.y));
+        float glyphIdx = floor(clamp(mix(glyphRand, lum, 0.42) * 14.0 + 1.0, 1.0, 15.0));
+
+        vec2 atlasUV = vec2((glyphIdx + cellLocal.x) / 16.0, cellLocal.y);
+        float glyphMask = texture2D(uAtlas, atlasUV).r;
+
+        float imageInfluence = 0.24 + 0.95 * lum + 0.85 * edge;
+        vec3 baseImg = vec3(0.015, 0.04, 0.03) + src * vec3(0.10, 0.24, 0.16);
+        vec3 trailCol = mix(vec3(0.06, 0.78, 0.36), vec3(0.32, 1.0, 0.62), lum);
+        vec3 headCol = vec3(0.86, 1.0, 0.92);
+
+        vec3 rainGlow = mix(trailCol * trail, headCol, isHead) * glyphMask * imageInfluence;
+        vec3 col = baseImg + rainGlow;
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+      `,
+
+      // 5. Neon Glitch: posterize, chromatic channel displacement, edge accents, animated scan bands
+      SHADER_COMMON + `
+      void main() {
+        vec2 uv = clamp(vVideoUV, 0.001, 0.999);
+
+        // Animated horizontal scan bands
+        float bandId = floor(vQuadUV.y * 26.0 + floor(uTime * 10.0) * 0.37);
+        float bandTrig = step(0.84, hash21(vec2(bandId, floor(uTime * 7.5))));
+        float bandShift = (hash21(vec2(bandId, 9.1)) - 0.5) * 0.055 * bandTrig;
+        float fineJitter = sin(vQuadUV.y * 140.0 + uTime * 28.0) * 0.0022;
+
+        vec2 baseUV = clamp(uv + vec2(bandShift + fineJitter, 0.0), 0.001, 0.999);
+        float edge = sobelEdge(baseUV, uTexel * 1.6);
+
+        // Chromatic RGB channel displacement
+        float split = 0.0065 + 0.014 * bandTrig + 0.008 * edge;
+        float r = texture2D(uSampler, clamp(baseUV + vec2(split, -0.002), 0.001, 0.999)).r;
+        float g = texture2D(uSampler, baseUV).g;
+        float b = texture2D(uSampler, clamp(baseUV - vec2(split, -0.002), 0.001, 0.999)).b;
+
+        vec3 rgb = vec3(r, g, b);
+        // Posterize into bold neon steps
+        vec3 post = floor(rgb * 5.0 + 0.5) / 5.0;
+        float lum = luma(post);
+        vec3 neonTint = mix(vec3(0.14, 0.02, 0.26), vec3(0.15, 0.95, 1.0), post.g);
+        neonTint = mix(neonTint, vec3(1.0, 0.14, 0.68), smoothstep(0.45, 0.95, post.r));
+        vec3 col = mix(post, neonTint, 0.52);
+
+        // Scanlines + bright sweep band + glowing edge accents
+        float scanline = 0.86 + 0.14 * sin(vCanvasPx.y * 1.9);
+        float sweep = exp(-abs(fract(vQuadUV.y - uTime * 0.42) - 0.5) * 24.0);
+        vec3 edgeNeon = mix(vec3(0.0, 1.0, 0.92), vec3(1.0, 0.15, 0.78), step(0.5, fract(vQuadUV.y * 6.0 + uTime)));
+        col = col * scanline + edgeNeon * smoothstep(0.18, 0.52, edge) * 0.95 + vec3(0.28, 0.95, 1.0) * sweep * 0.28;
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+      `,
+
+      // 6. Engraving: monochrome multi-angle hatching, edge ink, grain
+      SHADER_COMMON + `
+      float hatchLine(vec2 p, float angle, float freq, float thickness) {
+        float c = cos(angle);
+        float s = sin(angle);
+        float coord = (-s * p.x + c * p.y) * freq;
+        float wave = abs(fract(coord) - 0.5) * 2.0;
+        return 1.0 - smoothstep(thickness - 0.12, thickness + 0.12, wave);
+      }
+
+      void main() {
+        vec2 uv = clamp(vVideoUV, 0.001, 0.999);
+        vec3 src = texture2D(uSampler, uv).rgb;
+        float lum = smoothstep(0.04, 0.96, luma(src));
+        float edge = smoothstep(0.12, 0.42, sobelEdge(uv, uTexel * 1.4));
+
+        // Multi-angle copperplate hatching driven by tonal density
+        float ink = 0.0;
+        if (lum < 0.84) {
+          float w1 = clamp((0.84 - lum) * 0.72, 0.14, 0.58);
+          ink = max(ink, hatchLine(vCanvasPx + vec2(0.0, lum * 3.0), 0.74, 0.21, w1) * 0.78);
+        }
+        if (lum < 0.60) {
+          float w2 = clamp((0.60 - lum) * 0.85, 0.14, 0.62);
+          ink = max(ink, hatchLine(vCanvasPx, -0.74, 0.21, w2) * 0.86);
+        }
+        if (lum < 0.38) {
+          float w3 = clamp((0.38 - lum) * 1.05, 0.18, 0.68);
+          ink = max(ink, hatchLine(vCanvasPx, 0.05, 0.27, w3) * 0.92);
+        }
+        if (lum < 0.18) {
+          float w4 = clamp((0.18 - lum) * 1.35, 0.22, 0.75);
+          ink = max(ink, hatchLine(vCanvasPx, 1.34, 0.30, w4));
+        }
+
+        // Crisp engraved contour ink + archival paper grain
+        ink = clamp(max(ink, edge * 0.96), 0.0, 1.0);
+        float grain = (hash21(floor(vCanvasPx)) - 0.5) * 0.07;
+        vec3 paper = vec3(0.93, 0.905, 0.85) + grain;
+        vec3 charcoal = vec3(0.075, 0.07, 0.068);
+        vec3 col = mix(paper, charcoal, ink);
+
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }
+      `
+    ];
+
+    class QuadWebGLRenderer {
+      constructor(canvas) {
+        this.canvas = canvas;
+        this.available = false;
+        this.programs = [];
+        this.videoTex = null;
+        this.atlasTex = null;
+        this.gridN = 16;
+
+        const gl = canvas.getContext("webgl", {
+          alpha: true,
+          antialias: true,
+          premultipliedAlpha: false,
+          preserveDrawingBuffer: false
+        }) || canvas.getContext("experimental-webgl", {
+          alpha: true,
+          antialias: true,
+          premultipliedAlpha: false
+        });
+
+        if (!gl) return;
+        this.gl = gl;
+
+        try {
+          this.initGL();
+          this.available = true;
+        } catch (err) {
+          console.warn("WebGL initialization failed, falling back to 2D canvas:", err);
+          this.available = false;
+        }
+      }
+
+      compileShader(type, src) {
+        const gl = this.gl;
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, src);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const info = gl.getShaderInfoLog(shader);
+          gl.deleteShader(shader);
+          throw new Error("Shader compile error: " + info);
+        }
+        return shader;
+      }
+
+      linkProgram(vs, fsSrc) {
+        const gl = this.gl;
+        const fs = this.compileShader(gl.FRAGMENT_SHADER, fsSrc);
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const info = gl.getProgramInfoLog(prog);
+          gl.deleteProgram(prog);
+          gl.deleteShader(fs);
+          throw new Error("Program link error: " + info);
+        }
+        gl.deleteShader(fs);
+        return {
+          program: prog,
+          aPos: gl.getAttribLocation(prog, "aPos"),
+          aVideoUV: gl.getAttribLocation(prog, "aVideoUV"),
+          aQuadUV: gl.getAttribLocation(prog, "aQuadUV"),
+          uCanvasSize: gl.getUniformLocation(prog, "uCanvasSize"),
+          uSampler: gl.getUniformLocation(prog, "uSampler"),
+          uAtlas: gl.getUniformLocation(prog, "uAtlas"),
+          uTexel: gl.getUniformLocation(prog, "uTexel"),
+          uVideoCoverSize: gl.getUniformLocation(prog, "uVideoCoverSize"),
+          uTime: gl.getUniformLocation(prog, "uTime"),
+          uQuadSize: gl.getUniformLocation(prog, "uQuadSize")
+        };
+      }
+
+      initGL() {
+        const gl = this.gl;
+        const vs = this.compileShader(gl.VERTEX_SHADER, VERTEX_SHADER_SRC);
+        this.programs = FRAGMENT_SHADERS.map((fsSrc) => this.linkProgram(vs, fsSrc));
+        gl.deleteShader(vs);
+
+        // Precompute static index & quad-UV buffers for 16x16 subdivided bilinear patch
+        const N = this.gridN;
+        const vertCount = (N + 1) * (N + 1);
+        this.posData = new Float32Array(vertCount * 2);
+        this.videoUvData = new Float32Array(vertCount * 2);
+        this.quadUvData = new Float32Array(vertCount * 2);
+
+        let vi = 0;
+        for (let row = 0; row <= N; row++) {
+          const v = row / N;
+          for (let col = 0; col <= N; col++) {
+            const u = col / N;
+            this.quadUvData[vi * 2] = u;
+            this.quadUvData[vi * 2 + 1] = v;
+            vi++;
+          }
+        }
+
+        const indices = [];
+        for (let row = 0; row < N; row++) {
+          for (let col = 0; col < N; col++) {
+            const i0 = row * (N + 1) + col;
+            const i1 = i0 + 1;
+            const i2 = i0 + (N + 1);
+            const i3 = i2 + 1;
+            indices.push(i0, i1, i3, i0, i3, i2);
+          }
+        }
+        this.indexCount = indices.length;
+
+        this.posBuf = gl.createBuffer();
+        this.videoUvBuf = gl.createBuffer();
+        this.quadUvBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadUvBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, this.quadUvData, gl.STATIC_DRAW);
+
+        this.indexBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuf);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+        // Live video texture
+        this.videoTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA,
+          1,
+          1,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          new Uint8Array([0, 0, 0, 255])
+        );
+
+        // Glyph atlas texture
+        const atlasCanvas = buildGlyphAtlasCanvas();
+        this.atlasTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
+        gl.generateMipmap(gl.TEXTURE_2D);
+
+        gl.disable(gl.CULL_FACE);
+        gl.disable(gl.DEPTH_TEST);
+        gl.clearColor(0, 0, 0, 0);
+      }
+
+      clear() {
+        if (!this.available) return;
+        const gl = this.gl;
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+
+      render(videoEl, transform, quad, modeIndex, timeSec) {
+        if (!this.available) return false;
+        const gl = this.gl;
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        if (!quad || !videoEl || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+          return true;
+        }
+
+        // Update subdivided bilinear quad vertices & exact camera-mapped UVs
+        const N = this.gridN;
+        const { tl, tr, br, bl } = quad;
+        let idx = 0;
+        for (let row = 0; row <= N; row++) {
+          const v = row / N;
+          const invV = 1.0 - v;
+          for (let col = 0; col <= N; col++) {
+            const u = col / N;
+            const invU = 1.0 - u;
+            const px = invV * (invU * tl.x + u * tr.x) + v * (invU * bl.x + u * br.x);
+            const py = invV * (invU * tl.y + u * tr.y) + v * (invU * bl.y + u * br.y);
+            const vuv = transform.canvasToVideoUV(px, py);
+            this.posData[idx] = px;
+            this.posData[idx + 1] = py;
+            this.videoUvData[idx] = vuv.u;
+            this.videoUvData[idx + 1] = vuv.v;
+            idx += 2;
+          }
+        }
+
+        const p = this.programs[modeIndex];
+        gl.useProgram(p.program);
+
+        // Upload live video frame
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.videoTex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, videoEl);
+        gl.uniform1i(p.uSampler, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+        gl.uniform1i(p.uAtlas, 1);
+
+        gl.uniform2f(p.uCanvasSize, transform.cw, transform.ch);
+        gl.uniform2f(p.uTexel, 1.0 / videoEl.videoWidth, 1.0 / videoEl.videoHeight);
+        gl.uniform2f(p.uVideoCoverSize, transform.rw, transform.rh);
+        gl.uniform1f(p.uTime, timeSec);
+        const qw = Math.max(1.0, Math.hypot(tr.x - tl.x, tr.y - tl.y));
+        const qh = Math.max(1.0, Math.hypot(bl.x - tl.x, bl.y - tl.y));
+        gl.uniform2f(p.uQuadSize, qw, qh);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, this.posData, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(p.aPos);
+        gl.vertexAttribPointer(p.aPos, 2, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.videoUvBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, this.videoUvData, gl.DYNAMIC_DRAW);
+        gl.enableVertexAttribArray(p.aVideoUV);
+        gl.vertexAttribPointer(p.aVideoUV, 2, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.quadUvBuf);
+        gl.enableVertexAttribArray(p.aQuadUV);
+        gl.vertexAttribPointer(p.aQuadUV, 2, gl.FLOAT, false, 0, 0);
+
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuf);
+        gl.drawElements(gl.TRIANGLES, this.indexCount, gl.UNSIGNED_SHORT, 0);
+
+        return true;
+      }
+    }
+
+    // =========================================================================
+    // 7. 2D Fallback Quad Renderer (when WebGL is unavailable)
+    // =========================================================================
+    function renderFallback2DQuad(ctx, videoEl, transform, quad, modeIndex, timeSec) {
+      if (!quad || !videoEl || videoEl.readyState < 2) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(quad.tl.x, quad.tl.y);
+      ctx.lineTo(quad.tr.x, quad.tr.y);
+      ctx.lineTo(quad.br.x, quad.br.y);
+      ctx.lineTo(quad.bl.x, quad.bl.y);
+      ctx.closePath();
+      ctx.clip();
+
+      // Mirror and cover-fit using shared CameraTransform parameters
+      ctx.save();
+      ctx.translate(transform.ox + transform.rw, transform.oy);
+      ctx.scale(-1, 1);
+      const filters = [
+        "contrast(1.4) hue-rotate(155deg) saturate(1.8)",
+        "contrast(1.25) saturate(1.6) sepia(0.15)",
+        "grayscale(1) contrast(1.8) brightness(0.95)",
+        "hue-rotate(95deg) contrast(1.5) brightness(0.85)",
+        "saturate(2.4) contrast(1.5) hue-rotate(280deg)",
+        "grayscale(1) contrast(1.65) sepia(0.22)"
+      ];
+      ctx.filter = filters[modeIndex] || "none";
+      ctx.drawImage(videoEl, 0, 0, transform.rw, transform.rh);
+      ctx.restore();
+
+      // Subtle animated scan overlay
+      const minY = Math.min(quad.tl.y, quad.tr.y);
+      const maxY = Math.max(quad.bl.y, quad.br.y);
+      const scanY = minY + ((timeSec * 0.25) % 1) * (maxY - minY);
+      ctx.fillStyle = "rgba(66, 255, 138, 0.12)";
+      ctx.fillRect(0, scanY - 3, transform.cw, 6);
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 8. 2D HUD Overlay: Thin White Skeleton, Viewfinder Border, Green Handles
+    // =========================================================================
+    function drawRoundedHandle(ctx, x, y, size, glowAlpha = 0.92) {
+      const half = size * 0.5;
+      const r = 4;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.shadowColor = `rgba(66, 255, 138, ${glowAlpha})`;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = "rgba(10, 26, 16, 0.55)";
+      ctx.strokeStyle = "#48ff8e";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-half, -half, size, size, r);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner bright anchor dot
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = "#c8ffe0";
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawHandSkeleton(ctx, landmarks, transform, held) {
+      const pts = landmarks.map((p) => transform.landmarkToCanvas(p));
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = held ? "rgba(255, 255, 255, 0.42)" : "rgba(255, 255, 255, 0.78)";
+      ctx.lineWidth = 1.25;
+
+      ctx.beginPath();
+      for (const [a, b] of HAND_CONNECTIONS) {
+        ctx.moveTo(pts[a].x, pts[a].y);
+        ctx.lineTo(pts[b].x, pts[b].y);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = held ? "rgba(255, 255, 255, 0.5)" : "rgba(255, 255, 255, 0.9)";
+      for (let i = 0; i < pts.length; i++) {
+        const radius = (i === 4 || i === 8) ? 2.6 : 1.7;
+        ctx.beginPath();
+        ctx.arc(pts[i].x, pts[i].y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawViewfinderFrame(ctx, quad) {
+      const { tl, tr, br, bl } = quad;
+      ctx.save();
+
+      // Fine polished outer glow border
+      ctx.shadowColor = "rgba(66, 255, 138, 0.55)";
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = "rgba(72, 255, 142, 0.88)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(tl.x, tl.y);
+      ctx.lineTo(tr.x, tr.y);
+      ctx.lineTo(br.x, br.y);
+      ctx.lineTo(bl.x, bl.y);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Crisp inner hairline inset
+      ctx.shadowBlur = 0;
+      const cx = (tl.x + tr.x + br.x + bl.x) * 0.25;
+      const cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
+      const inset = (p, f = 0.018) => ({
+        x: p.x + (cx - p.x) * f,
+        y: p.y + (cy - p.y) * f
+      });
+      const itl = inset(tl), itr = inset(tr), ibr = inset(br), ibl = inset(bl);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.34)";
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(itl.x, itl.y);
+      ctx.lineTo(itr.x, itr.y);
+      ctx.lineTo(ibr.x, ibr.y);
+      ctx.lineTo(ibl.x, ibl.y);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Subtle optical midpoint edge ticks
+      const edges = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
+      ctx.strokeStyle = "rgba(72, 255, 142, 0.9)";
+      ctx.lineWidth = 1.25;
+      for (const [p1, p2] of edges) {
+        const mx = (p1.x + p2.x) * 0.5;
+        const my = (p1.y + p2.y) * 0.5;
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        ctx.beginPath();
+        ctx.moveTo(mx - nx * 4, my - ny * 4);
+        ctx.lineTo(mx + nx * 4, my + ny * 4);
+        ctx.stroke();
+      }
+
+      // Bright green glowing rounded-square corner handles
+      drawRoundedHandle(ctx, tl.x, tl.y, 16);
+      drawRoundedHandle(ctx, tr.x, tr.y, 16);
+      drawRoundedHandle(ctx, br.x, br.y, 16);
+      drawRoundedHandle(ctx, bl.x, bl.y, 16);
+
+      ctx.restore();
+    }
+
+    function drawPeaceProgress(ctx, pt, progress, transform) {
+      if (!pt || progress <= 0.02 || progress >= 1) return;
+      const c = transform.landmarkToCanvas(pt);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(c.x, c.y - 26, 11, -Math.PI * 0.5, -Math.PI * 0.5 + progress * Math.PI * 2);
+      ctx.strokeStyle = "#48ff8e";
+      ctx.lineWidth = 2.4;
+      ctx.shadowColor = "rgba(66, 255, 138, 0.85)";
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function computeQuadFromHands(hands, transform) {
+      if (hands.length < 2) return null;
+      const h0Idx = transform.landmarkToCanvas(hands[0].landmarks[8]);
+      const h0Thm = transform.landmarkToCanvas(hands[0].landmarks[4]);
+      const h1Idx = transform.landmarkToCanvas(hands[1].landmarks[8]);
+      const h1Thm = transform.landmarkToCanvas(hands[1].landmarks[4]);
+
+      const h0CenterX = (h0Idx.x + h0Thm.x) * 0.5;
+      const h1CenterX = (h1Idx.x + h1Thm.x) * 0.5;
+
+      if (h0CenterX <= h1CenterX) {
+        return { tl: h0Idx, bl: h0Thm, tr: h1Idx, br: h1Thm };
+      }
+      return { tl: h1Idx, bl: h1Thm, tr: h0Idx, br: h0Thm };
+    }
+
+    // =========================================================================
+    // 9. App State, UI Wiring & Main Video Frame Loop
+    // =========================================================================
+    const stageEl = document.getElementById("stage");
+    const videoEl = document.getElementById("webcam");
+    const glCanvas = document.getElementById("gl-canvas");
+    const hudCanvas = document.getElementById("hud-canvas");
+    const hudCtx = hudCanvas.getContext("2d");
+
+    const startBtn = document.getElementById("start-btn");
+    const gateOverlay = document.getElementById("gate-overlay");
+    const gateStatus = document.getElementById("gate-status");
+    const statusPill = document.getElementById("status-pill");
+    const statusText = document.getElementById("status-text");
+    const styleStrip = document.getElementById("style-strip");
+    const styleFlash = document.getElementById("style-flash");
+    const flashIndex = document.getElementById("flash-index");
+    const flashName = document.getElementById("flash-name");
+    const flashSub = document.getElementById("flash-sub");
+
+    const transform = new CameraTransform();
+    const handTracker = new HandTracker(8);
+    const peaceTracker = new PeaceSignTracker(400);
+    const glRenderer = new QuadWebGLRenderer(glCanvas);
+
+    let handLandmarker = null;
+    let currentStyleIndex = 0;
+    let flashTimeout = null;
+    let lastDetectTimestampMs = 0;
+    let running = false;
+
+    // Build style selector pills
+    const styleButtons = STYLES.map((style, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "style-btn" + (idx === 0 ? " active" : "");
+      btn.innerHTML = `<span class="style-key">${idx + 1}</span><span>${style.name.toUpperCase()}</span>`;
+      btn.addEventListener("click", () => selectStyle(idx));
+      styleStrip.appendChild(btn);
+      return btn;
+    });
+
+    function selectStyle(index, showFlash = true) {
+      currentStyleIndex = ((index % STYLES.length) + STYLES.length) % STYLES.length;
+      const style = STYLES[currentStyleIndex];
+      styleButtons.forEach((btn, i) => btn.classList.toggle("active", i === currentStyleIndex));
+
+      if (showFlash) {
+        flashIndex.textContent = `${style.num} / 06`;
+        flashName.textContent = style.name;
+        flashSub.textContent = style.sub;
+        styleFlash.classList.add("visible");
+        if (flashTimeout) clearTimeout(flashTimeout);
+        flashTimeout = setTimeout(() => {
+          styleFlash.classList.remove("visible");
+        }, 1050);
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      const num = parseInt(e.key, 10);
+      if (num >= 1 && num <= 6) {
+        selectStyle(num - 1, true);
+      }
+    });
+
+    function syncCanvasSize() {
+      const rect = stageEl.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (glCanvas.width !== w || glCanvas.height !== h) {
+        glCanvas.width = w;
+        glCanvas.height = h;
+      }
+      if (hudCanvas.width !== w || hudCanvas.height !== h) {
+        hudCanvas.width = w;
+        hudCanvas.height = h;
+      }
+      hudCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      transform.update(videoEl.videoWidth, videoEl.videoHeight, rect.width, rect.height);
+    }
+
+    const resizeObserver = new ResizeObserver(syncCanvasSize);
+    resizeObserver.observe(stageEl);
+    window.addEventListener("resize", syncCanvasSize);
+    syncCanvasSize();
+
+    function setStatus(mode, text) {
+      statusPill.className = "status-pill " + mode;
+      statusText.textContent = text;
+    }
+
+    function setGateStatus(message, isLoading = false, isError = false) {
+      gateStatus.className = "gate-status" + (isError ? " error" : "");
+      if (isLoading) {
+        gateStatus.innerHTML = `<span class="spinner"></span>${message}`;
+      } else {
+        gateStatus.textContent = message;
+      }
+    }
+
+    async function initApp() {
+      startBtn.disabled = true;
+      setGateStatus("REQUESTING CAMERA ACCESS...", true, false);
+      setStatus("ready", "STARTING CAMERA");
+
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error("Camera API unavailable in this browser context.");
+        }
+
+        if (videoEl.srcObject) {
+          videoEl.srcObject.getTracks().forEach((t) => t.stop());
+          videoEl.srcObject = null;
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+
+        videoEl.srcObject = stream;
+        await new Promise((resolve) => {
+          if (videoEl.readyState >= 1) resolve();
+          else videoEl.onloadedmetadata = () => resolve();
+        });
+        await videoEl.play();
+        syncCanvasSize();
+
+        setGateStatus("LOADING MEDIAPIPE HANDLANDMARKER...", true, false);
+        setStatus("ready", "LOADING TRACKER");
+
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm"
+        );
+
+        const baseOptions = {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+        };
+
+        try {
+          handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { ...baseOptions, delegate: "GPU" },
+            runningMode: "VIDEO",
+            numHands: 2,
+            minHandDetectionConfidence: 0.35,
+            minHandPresenceConfidence: 0.35,
+            minTrackingConfidence: 0.35
+          });
+        } catch (gpuErr) {
+          console.warn("GPU delegate failed, retrying CPU delegate:", gpuErr);
+          handLandmarker = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: { ...baseOptions, delegate: "CPU" },
+            runningMode: "VIDEO",
+            numHands: 2,
+            minHandDetectionConfidence: 0.35,
+            minHandPresenceConfidence: 0.35,
+            minTrackingConfidence: 0.35
+          });
+        }
+
+        gateOverlay.classList.add("hidden");
+        setStatus("ready", "SHOW 2 HANDS");
+        selectStyle(0, true);
+        running = true;
+        scheduleNextVideoFrame();
+      } catch (err) {
+        console.error(err);
+        startBtn.disabled = false;
+        startBtn.textContent = "RETRY CAMERA";
+        setStatus("error", "INIT FAILED");
+        setGateStatus(err && err.message ? err.message : "Failed to initialize camera or hand tracker.", false, true);
+      }
+    }
+
+    function scheduleNextVideoFrame() {
+      if (!running) return;
+      if (typeof videoEl.requestVideoFrameCallback === "function") {
+        videoEl.requestVideoFrameCallback(onVideoFrame);
+      } else {
+        requestAnimationFrame(() => onVideoFrame(performance.now()));
+      }
+    }
+
+    function onVideoFrame(nowMs) {
+      if (!running) return;
+      try {
+        syncCanvasSize();
+
+        const timestampMs = Math.max(lastDetectTimestampMs + 0.1, nowMs || performance.now());
+        lastDetectTimestampMs = timestampMs;
+        const timestampSec = timestampMs * 0.001;
+
+        if (
+          handLandmarker &&
+          videoEl.readyState >= 2 &&
+          !videoEl.paused &&
+          !videoEl.ended &&
+          videoEl.videoWidth > 0
+        ) {
+          const result = handLandmarker.detectForVideo(videoEl, timestampMs);
+          handTracker.update(result.landmarks || [], timestampSec);
+        }
+
+        const activeHands = handTracker.getActiveHands();
+        peaceTracker.update(activeHands, timestampMs, () => {
+          selectStyle(currentStyleIndex + 1, true);
+        });
+
+        const quad = computeQuadFromHands(activeHands, transform);
+        const fallbackTag = glRenderer.available ? "" : " · 2D";
+
+        if (quad) {
+          setStatus("locked", `${STYLES[currentStyleIndex].num} ${STYLES[currentStyleIndex].name.toUpperCase()}${fallbackTag}`);
+        } else if (activeHands.length === 1) {
+          setStatus("ready", `1 HAND · NEED 2ND${fallbackTag}`);
+        } else {
+          setStatus("ready", `SHOW 2 HANDS${fallbackTag}`);
+        }
+
+        // Render WebGL clipped effect (or clear if <2 hands)
+        if (glRenderer.available) {
+          glRenderer.render(videoEl, transform, quad, currentStyleIndex, timestampSec);
+        }
+
+        // Render 2D HUD overlay
+        hudCtx.clearRect(0, 0, transform.cw, transform.ch);
+
+        if (!glRenderer.available && quad) {
+          renderFallback2DQuad(hudCtx, videoEl, transform, quad, currentStyleIndex, timestampSec);
+        }
+
+        for (const h of activeHands) {
+          drawHandSkeleton(hudCtx, h.landmarks, transform, h.held);
+        }
+
+        if (quad) {
+          drawViewfinderFrame(hudCtx, quad);
+        }
+
+        drawPeaceProgress(hudCtx, peaceTracker.activeLandmark, peaceTracker.progress, transform);
+      } catch (err) {
+        console.warn("Frame processing error:", err);
+      } finally {
+        scheduleNextVideoFrame();
+      }
+    }
+
+    startBtn.addEventListener("click", initApp);
+
+    // Expose verification hook for offline shader/transform smoke testing
+    window.__HAND_FRAME_DEBUG__ = {
+      STYLES,
+      CameraTransform,
+      HandTracker,
+      OneEuroFilter,
+      PeaceSignTracker,
+      glRenderer
+    };
+  </script>
+</body>
+</html>
