@@ -238,14 +238,14 @@
     /* Bottom style bar */
     .bottom-dock {
       position: absolute;
-      bottom: 24px;
+      bottom: 16px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 10;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       max-width: calc(100vw - 48px);
     }
 
@@ -311,6 +311,16 @@
       text-transform: uppercase;
       color: rgba(238, 243, 241, 0.62);
       text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+    }
+
+    .footer-credit {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(66, 255, 138, 0.78);
+      text-shadow: 0 0 10px rgba(66, 255, 138, 0.28), 0 1px 6px rgba(0, 0, 0, 0.85);
       pointer-events: none;
     }
 
@@ -465,6 +475,7 @@
     <div class="bottom-dock">
       <div class="style-strip" id="style-strip" role="tablist" aria-label="Visual Styles"></div>
       <div class="hint-line">KEYS 1–6 SELECT STYLE &nbsp;·&nbsp; PEACE SIGN 0.4S CYCLES NEXT</div>
+      <footer class="footer-credit">MADE BY FARHAAN</footer>
     </div>
 
     <div id="gate-overlay">
@@ -476,6 +487,7 @@
         </p>
         <button id="start-btn" class="gate-btn" type="button">START CAMERA</button>
         <div id="gate-status" class="gate-status"></div>
+        <footer class="footer-credit" style="margin-top: 14px;">MADE BY FARHAAN</footer>
       </div>
     </div>
   </div>
